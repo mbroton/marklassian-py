@@ -1,7 +1,7 @@
 import copy
 import uuid
 from html.entities import html5
-from re import Match
+from re import Match, search
 from typing import Any
 
 import mistune
@@ -689,7 +689,9 @@ def _tokens_to_adf(tokens: list[dict[str, Any]] | None) -> list[AdfNode]:
 
 
 def markdown_to_adf(markdown: str, *, jira_mentions: bool = False) -> AdfDocument:
-    plugins: list[PluginRef] = ["strikethrough", "table", "task_lists", _character_references]
+    plugins: list[PluginRef] = ["strikethrough", "table", "task_lists"]
+    if "&" in markdown and search(_CHARACTER_REFERENCE_PATTERN, markdown):
+        plugins.append(_character_references)
     if jira_mentions:
         plugins.append(_jira_mentions)
 
