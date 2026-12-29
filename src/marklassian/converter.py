@@ -1,5 +1,6 @@
 import copy
 import uuid
+from html.entities import html5
 from re import Match
 from typing import Any
 
@@ -8,12 +9,35 @@ from mistune.plugins import PluginRef
 
 from .types import AdfDocument, AdfMark, AdfNode
 
+_CHARACTER_REFERENCE_PATTERN = (
+    r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});"
+)
+
 # Consume malformed recognized candidates to a syntax boundary in one scan.
 _JIRA_MENTION_PATTERN = (
     r"\[~(?ai:accountid):"
     r"(?P<id>[^\s\\\]]*)"
     r"(?:(?P<closed>\])|(?=[\s\\])|$)"
 )
+
+
+def _parse_character_reference(
+    _: mistune.InlineParser,
+    match: Match[str],
+    state: mistune.InlineState,
+) -> int:
+    state.append_token({"type": "character_reference", "raw": match.group(0)})
+    return match.end()
+
+
+def _character_references(md: mistune.Markdown) -> None:
+    options = {} if mistune.__version__.startswith("3.3.") else {"start_chars": "&"}
+    md.inline.register(
+        "character_reference",
+        _CHARACTER_REFERENCE_PATTERN,
+        _parse_character_reference,
+        **options,
+    )
 
 
 def _parse_jira_mention(
@@ -48,6 +72,16 @@ def _jira_mentions(md: mistune.Markdown) -> None:
 
 def _generate_local_id() -> str:
     return str(uuid.uuid4())
+
+
+def _decode_character_reference(raw: str) -> str:
+    if not raw.startswith("&#"):
+        return html5.get(raw[1:], raw)
+
+    value = int(raw[3:-1], 16) if raw[2] in "xX" else int(raw[2:-1])
+    if value == 0 or 0xD800 <= value <= 0xDFFF or value > 0x10FFFF:
+        return "\uFFFD"
+    return chr(value)
 
 
 def _get_safe_text(token: dict[str, Any]) -> str:
@@ -91,11 +125,15 @@ def _contains_token_type(token: dict[str, Any], token_type: str) -> bool:
 def _create_media_node(token: dict[str, Any]) -> AdfNode:
     attrs = token.get("attrs", {})
     children = token.get("children", [])
-    alt_text = ""
     if _contains_token_type(token, "jira_mention"):
         alt_text = _get_safe_text(token)
-    elif children and children[0].get("type") == "text":
-        alt_text = children[0].get("raw", "")
+    else:
+        parts = []
+        for child in children:
+            if child["type"] not in ("text", "character_reference"):
+                break
+            parts.append(child["raw"])
+        alt_text = "".join(parts)
     return {
         "type": "mediaSingle",
         "attrs": {"layout": "center"},
@@ -164,6 +202,10 @@ def _inline_to_adf(
                 text = _get_safe_text(token)
                 if text:
                     result.append(_create_text_node(text, marks))
+
+        elif token_type == "character_reference":
+            text = _decode_character_reference(token["raw"])
+            result.append(_create_text_node(text, marks))
 
         elif token_type == "emphasis":
             result.extend(
@@ -284,6 +326,7 @@ def _is_task_list(items: list[dict[str, Any]]) -> bool:
 
 _INLINE_TOKEN_TYPES = {
     "text",
+    "character_reference",
     "emphasis",
     "strong",
     "strikethrough",
@@ -646,7 +689,7 @@ def _tokens_to_adf(tokens: list[dict[str, Any]] | None) -> list[AdfNode]:
 
 
 def markdown_to_adf(markdown: str, *, jira_mentions: bool = False) -> AdfDocument:
-    plugins: list[PluginRef] = ["strikethrough", "table", "task_lists"]
+    plugins: list[PluginRef] = ["strikethrough", "table", "task_lists", _character_references]
     if jira_mentions:
         plugins.append(_jira_mentions)
 

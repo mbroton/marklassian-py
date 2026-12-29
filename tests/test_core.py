@@ -286,3 +286,65 @@ def test_empty_block_nodes_have_schema_valid_content() -> None:
             ],
         },
     ]
+
+
+def test_character_references_in_text_and_code(adf_validator):
+    adf = markdown_to_adf(
+        "R&amp;D **x &lt; y** and `&amp;`\n\n"
+        "~~~\n&amp; &#60; &#x3E;\n~~~"
+    )
+
+    adf_validator.validate(adf)
+    assert adf["content"][0]["content"] == [
+        {"type": "text", "text": "R&D "},
+        {"type": "text", "text": "x < y", "marks": [{"type": "strong"}]},
+        {"type": "text", "text": " and "},
+        {"type": "text", "text": "&amp;", "marks": [{"type": "code"}]},
+    ]
+    assert adf["content"][1]["content"] == [
+        {"type": "text", "text": "&amp; &#60; &#x3E;"},
+    ]
+
+
+def test_character_references_are_decoded_once_after_markdown_parsing():
+    adf = markdown_to_adf(
+        r"\&amp; &amp; \&#38; \&#x26; &amp\; &\#38; &amp;lt; "
+        "&#42;literal&#42; **&copy; &#X1F680;**"
+    )
+
+    assert adf["content"][0]["content"] == [
+        {"type": "text", "text": "&amp; & &#38; &#x26; &amp; &#38; &lt; *literal* "},
+        {"type": "text", "text": "© 🚀", "marks": [{"type": "strong"}]},
+    ]
+
+
+def test_only_complete_character_references_are_decoded():
+    adf = markdown_to_adf(
+        "&copy &copycat; &#65 &#00000065; &#x0000041; &#0000065; &#x000041; "
+        "&#0; &#xD800; &#1114112;"
+    )
+
+    assert adf["content"][0]["content"] == [
+        {
+            "type": "text",
+            "text": "&copy &copycat; &#65 &#00000065; &#x0000041; A A \uFFFD \uFFFD \uFFFD",
+        },
+    ]
+
+
+def test_link_label_is_decoded_without_decoding_url_again():
+    adf = markdown_to_adf("[R&amp;D](https://example.org/?q=&amp;amp;)")
+
+    link = {"type": "link", "attrs": {"href": "https://example.org/?q=&amp;"}}
+    assert adf["content"][0]["content"] == [
+        {"type": "text", "text": "R&D", "marks": [link]},
+    ]
+
+
+def test_character_references_do_not_truncate_image_alt_text():
+    adf = markdown_to_adf("![R&amp;D team](image.png)\n\n![Q&A; help](help.png)")
+
+    assert [node["content"][0]["attrs"]["alt"] for node in adf["content"]] == [
+        "R&amp;D team",
+        "Q&A; help",
+    ]
