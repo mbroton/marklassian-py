@@ -75,10 +75,13 @@ def _generate_local_id() -> str:
 
 
 def _decode_character_reference(raw: str) -> str:
-    if not raw.startswith("&#"):
+    if raw.startswith(("&#x", "&#X")):
+        value = int(raw[3:-1], 16)
+    elif raw.startswith("&#"):
+        value = int(raw[2:-1], 10)
+    else:
         return html5.get(raw[1:], raw)
 
-    value = int(raw[3:-1], 16) if raw[2] in "xX" else int(raw[2:-1])
     if value == 0 or 0xD800 <= value <= 0xDFFF or value > 0x10FFFF:
         return "\uFFFD"
     return chr(value)
