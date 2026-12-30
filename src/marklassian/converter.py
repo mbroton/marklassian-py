@@ -31,6 +31,11 @@ def _parse_character_reference(
 
 
 def _character_references(md: mistune.Markdown) -> None:
+    r"""Recognize character references before Mistune removes escapes.
+
+    Mistune can produce identical text tokens for &amp; and &amp\;.
+    Only the first should decode to &.
+    """
     options = {} if mistune.__version__.startswith("3.3.") else {"start_chars": "&"}
     md.inline.register(
         "character_reference",
@@ -75,6 +80,11 @@ def _generate_local_id() -> str:
 
 
 def _decode_character_reference(raw: str) -> str:
+    """Decode a CommonMark character reference.
+
+    html.unescape() is too permissive. For example, it converts
+    &copycat; to ©cat; even though the entity name is invalid.
+    """
     if raw.startswith(("&#x", "&#X")):
         value = int(raw[3:-1], 16)
     elif raw.startswith("&#"):
