@@ -42,6 +42,41 @@ def test_edge_case_conforms_to_adf_schema(
     assert result["content"][0]["type"] == expected_top_level_type
 
 
+@pytest.mark.parametrize(
+    ("markdown", "expected_text"),
+    [
+        ("> ## Summary", "## Summary"),
+        ("> ---", "---"),
+        ("> > Inner", "> Inner"),
+        ("> > ### Details", "> ### Details"),
+    ],
+)
+def test_unsupported_blocks_in_quotes_keep_visible_markers(
+    markdown: str, expected_text: str, adf_validator: Validator
+) -> None:
+    result = markdown_to_adf(markdown)
+    adf_validator.validate(result)
+    quote = result["content"][0]
+    assert quote["type"] == "blockquote"
+    assert quote["content"] == [
+        {"type": "paragraph", "content": [{"type": "text", "text": expected_text}]}
+    ]
+
+
+@pytest.mark.parametrize("prefix", ["> ", "> > "])
+def test_quoted_tasks_keep_their_checkbox_states(prefix: str, adf_validator: Validator) -> None:
+    result = markdown_to_adf(f"{prefix}- [x] Done\n{prefix}- [ ] Todo")
+    adf_validator.validate(result)
+    children = result["content"][0]["content"]
+    if prefix == "> > ":
+        assert children[0]["content"] == [{"type": "text", "text": ">"}]
+    assert children[-1]["type"] == "bulletList"
+    assert [item["content"][0]["content"][0]["text"] for item in children[-1]["content"]] == [
+        "[x] Done",
+        "[ ] Todo",
+    ]
+
+
 def test_empty_document_conforms_to_adf_schema(adf_validator: Validator) -> None:
     result = cast(dict[str, Any], markdown_to_adf(""))
 
