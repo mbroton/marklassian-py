@@ -484,8 +484,15 @@ def _prefix_paragraph(node: AdfNode, prefix: str) -> None:
         node["content"] = [{"type": "text", "text": prefix.rstrip()}]
 
 
-def _block_token_to_list_item_adf(token: dict[str, Any]) -> list[AdfNode]:
+def _nested_block_to_adf(
+    token: dict[str, Any], *, in_blockquote: bool = False
+) -> list[AdfNode]:
+    """Convert blocks for the restricted content of ADF list items and blockquotes."""
     token_type = token.get("type", "")
+
+    # Unlike list items, blockquotes cannot contain a native taskList.
+    if token_type == "list" and in_blockquote:
+        return [_create_regular_list(token)]
 
     if token_type == "block_text":
         return _process_paragraph(token.get("children", []))
@@ -502,7 +509,7 @@ def _block_token_to_list_item_adf(token: dict[str, Any]) -> list[AdfNode]:
     if token_type == "block_quote":
         content: list[AdfNode] = []
         for child in token.get("children", []):
-            content.extend(_block_token_to_list_item_adf(child))
+            content.extend(_nested_block_to_adf(child, in_blockquote=in_blockquote))
         if not content:
             content = [{"type": "paragraph"}]
 
@@ -560,7 +567,7 @@ def _process_list_item(item: dict[str, Any]) -> AdfNode:
                 else:
                     item_content.append(_create_regular_list(token))
             else:
-                item_content.extend(_block_token_to_list_item_adf(token))
+                item_content.extend(_nested_block_to_adf(token))
 
     if current_paragraph_tokens:
         item_content.append({
@@ -684,7 +691,9 @@ def _tokens_to_adf(tokens: list[dict[str, Any]] | None) -> list[AdfNode]:
             result.append(code_block)
 
         elif token_type == "block_quote":
-            content = _tokens_to_adf(token.get("children", []))
+            content: list[AdfNode] = []
+            for child in token.get("children", []):
+                content.extend(_nested_block_to_adf(child, in_blockquote=True))
             if not content:
                 content = [{"type": "paragraph"}]
             result.append({
